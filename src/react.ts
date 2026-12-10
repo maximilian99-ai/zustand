@@ -1,4 +1,5 @@
 import React from 'react'
+import useSyncExternalStoreExports from 'use-sync-external-store/shim/with-selector'
 import { createStore } from './vanilla.ts'
 import type {
   ExtractState,
@@ -7,6 +8,8 @@ import type {
   StoreApi,
   StoreMutatorIdentifier,
 } from './vanilla.ts'
+
+const { useSyncExternalStoreWithSelector } = useSyncExternalStoreExports
 
 type ReadonlyStoreApi<T> = Pick<
   StoreApi<T>,
@@ -27,10 +30,11 @@ export function useStore<TState, StateSlice>(
   api: ReadonlyStoreApi<TState>,
   selector: (state: TState) => StateSlice = identity as any,
 ) {
-  const slice = React.useSyncExternalStore(
+  const slice = useSyncExternalStoreWithSelector(
     api.subscribe,
-    React.useCallback(() => selector(api.getState()), [api, selector]),
-    () => selector(api.getInitialState()),
+    api.getState,
+    api.getInitialState,
+    selector,
   )
   React.useDebugValue(slice)
   return slice

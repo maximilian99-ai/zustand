@@ -561,6 +561,51 @@ it('only calls selectors when necessary (traditional)', () => {
   expect(screen.getByText('static: 2')).toBeInTheDocument()
 })
 
+it('only calls selectors when necessary (react)', () => {
+  type State = { a: number; b: number }
+  const useBoundStore = create<State>(() => ({ a: 0, b: 0 }))
+  const { setState } = useBoundStore
+  let inlineSelectorCallCount = 0
+  let staticSelectorCallCount = 0
+
+  function staticSelector(s: State) {
+    staticSelectorCallCount++
+    return s.a
+  }
+
+  function Component() {
+    useBoundStore((s) => (inlineSelectorCallCount++, s.b))
+    useBoundStore(staticSelector)
+    return (
+      <>
+        <div>inline: {inlineSelectorCallCount}</div>
+        <div>static: {staticSelectorCallCount}</div>
+      </>
+    )
+  }
+
+  const { rerender } = render(
+    <>
+      <Component />
+    </>,
+  )
+  expect(screen.getByText('inline: 1')).toBeInTheDocument()
+  expect(screen.getByText('static: 1')).toBeInTheDocument()
+
+  rerender(
+    <>
+      <Component />
+    </>,
+  )
+  expect(screen.getByText('inline: 2')).toBeInTheDocument()
+  // Don't be recalled static selector on rerender if state hasn't changed
+  expect(screen.getByText('static: 1')).toBeInTheDocument()
+
+  act(() => setState({ a: 1, b: 1 }))
+  expect(screen.getByText('inline: 4')).toBeInTheDocument()
+  expect(screen.getByText('static: 2')).toBeInTheDocument()
+})
+
 it('ensures parent components subscribe before children', () => {
   type State = {
     childItems: { [key: string]: { text: string } }
