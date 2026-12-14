@@ -27,11 +27,27 @@ export function useStore<TState, StateSlice>(
   api: ReadonlyStoreApi<TState>,
   selector: (state: TState) => StateSlice = identity as any,
 ) {
-  const slice = React.useSyncExternalStore(
-    api.subscribe,
-    React.useCallback(() => selector(api.getState()), [api, selector]),
-    () => selector(api.getInitialState()),
+  // eslint-disable-next-line react-hooks/immutability
+  const getSnapshot = React.useMemo(() => {
+    const cacheRef: { current: { state: TState; slice: StateSlice } | null } = {
+      current: null,
+    }
+    return (): StateSlice => {
+      const nextState = api.getState()
+      const prev = cacheRef.current
+      if (prev === null || !Object.is(prev.state, nextState)) {
+        const nextSlice = selector(nextState)
+        cacheRef.current = { state: nextState, slice: nextSlice }
+        return nextSlice
+      }
+      return prev.slice
+    }
+  }, [api, selector])
+
+  const slice = React.useSyncExternalStore(api.subscribe, getSnapshot, () =>
+    selector(api.getInitialState()),
   )
+
   React.useDebugValue(slice)
   return slice
 }
