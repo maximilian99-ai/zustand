@@ -1,6 +1,8 @@
 import {
   Component as ClassComponent,
   StrictMode,
+  Suspense,
+  startTransition,
   useEffect,
   useLayoutEffect,
   useState,
@@ -604,6 +606,66 @@ it('only calls selectors when necessary (react)', () => {
   act(() => setState({ a: 1, b: 1 }))
   expect(screen.getByText('inline: 4')).toBeInTheDocument()
   expect(screen.getByText('static: 2')).toBeInTheDocument()
+})
+
+it('preserves snapshot reference identity after aborted transition (react)', () => {
+  type State = { a: number }
+  const useBoundStore = create<State>(() => ({ a: 0 }))
+  const { setState } = useBoundStore
+
+  // Returns a derived object so reference identity is meaningful
+  function selectorA(s: State): { a: number } {
+    return { a: s.a }
+  }
+
+  // Unconditionally suspends to simulate a transition that never commits
+  const neverResolves = new Promise<never>(() => {})
+  function selectorB(_s: State): { a: number } {
+    throw neverResolves
+  }
+
+  const committedSlices: { a: number }[] = []
+  let setSel!: (w: { fn: (s: State) => { a: number } }) => void
+
+  function Inner({ sel }: { sel: (s: State) => { a: number } }) {
+    const slice = useBoundStore(sel)
+    useEffect(() => {
+      committedSlices.push(slice)
+    }, [slice])
+    return <div>{slice.a}</div>
+  }
+
+  function Outer() {
+    const [selWrapper, _setSel] = useState({ fn: selectorA })
+    setSel = _setSel
+    return (
+      <Suspense fallback={null}>
+        <Inner sel={selWrapper.fn} />
+      </Suspense>
+    )
+  }
+
+  render(<Outer />)
+  expect(committedSlices).toHaveLength(1)
+  const sliceAfterMount = committedSlices[0]!
+
+  // Transition to selectorB (suspends, never commits)
+  act(() => {
+    startTransition(() => setSel({ fn: selectorB }))
+  })
+
+  // Transition back to selectorA with the same store state
+  act(() => {
+    startTransition(() => setSel({ fn: selectorA }))
+  })
+
+  // selectorA must not have re-run: same slice reference, effect still at 1
+  expect(committedSlices[committedSlices.length - 1]).toBe(sliceAfterMount)
+
+  // Updating the store produces a new slice and fires the effect once more
+  act(() => setState({ a: 1 }))
+  expect(committedSlices[committedSlices.length - 1]).not.toBe(sliceAfterMount)
+  expect(committedSlices[committedSlices.length - 1]?.a).toBe(1)
 })
 
 it('ensures parent components subscribe before children', () => {
